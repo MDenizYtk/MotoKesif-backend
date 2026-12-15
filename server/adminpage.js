@@ -11,7 +11,7 @@ function adminPageHtml() {
 <title>Rotam Yönetim</title>
 <style>
   :root { --bg:#0d0f12; --card:#16191f; --line:rgba(255,255,255,.08); --txt:#f2f4f7;
-          --dim:#9aa2ad; --accent:#a855f7; --soft:rgba(168,85,247,.16); --danger:#ff3b46; }
+          --dim:#9aa2ad; --accent:#6f97ff; --soft:rgba(111,151,255,.16); --danger:#ff3b46; }
   * { box-sizing:border-box; margin:0; }
   body { background:var(--bg); color:var(--txt); font:15px/1.5 -apple-system,system-ui,sans-serif; padding:20px; }
   .wrap { max-width:1100px; margin:0 auto; }
