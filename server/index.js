@@ -19,12 +19,13 @@ app.use(cors());
 app.use(express.json({ limit: '5mb' })); // fotoğraflı gönderiler için
 
 app.get('/', (req, res) => {
-  res.json({ ok: true, service: 'MotoKesif API', docs: '/api/health' });
+  res.json({ ok: true, service: 'Rotam API', docs: '/api/health' });
 });
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/groups', groupsRoutes);
 app.use('/api/posts', postsRoutes);
+app.use('/api/moderation', require('./routes/moderation.routes'));
 app.use('/api/hazards', hazardsRoutes);
 app.use('/api/events', eventsRoutes);
 app.use('/api/share', shareRoutes);
@@ -64,5 +65,5 @@ setupSocket(io);
 
 const PORT = process.env.PORT || 4000;
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ MotoKesif sunucu çalışıyor: http://localhost:${PORT}`);
+  console.log(`✅ Rotam sunucu çalışıyor: http://localhost:${PORT}`);
 });

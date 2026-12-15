@@ -69,4 +69,42 @@ router.patch('/me', authMiddleware, (req, res) => {
   res.json({ user: publicUser(user) });
 });
 
+const deleteAccount = db.transaction((userId) => {
+  for (const { id } of db.prepare('SELECT id FROM groups WHERE creator_id = ?').all(userId)) {
+    const successor = db.prepare(
+      'SELECT user_id FROM group_members WHERE group_id = ? AND user_id != ? ORDER BY joined_at, user_id LIMIT 1'
+    ).get(id, userId);
+    if (successor) {
+      db.prepare('UPDATE groups SET creator_id = ? WHERE id = ?').run(successor.user_id, id);
+    } else {
+      db.prepare('DELETE FROM event_rsvps WHERE event_id IN (SELECT id FROM events WHERE group_id = ?)').run(id);
+      for (const table of ['group_members', 'group_messages', 'group_shared_routes', 'events', 'ride_scores']) {
+        db.prepare(`DELETE FROM ${table} WHERE group_id = ?`).run(id);
+      }
+      db.prepare('DELETE FROM groups WHERE id = ?').run(id);
+    }
+  }
+
+  db.prepare('DELETE FROM post_likes WHERE post_id IN (SELECT id FROM posts WHERE user_id = ?)').run(userId);
+  db.prepare('DELETE FROM event_rsvps WHERE event_id IN (SELECT id FROM events WHERE user_id = ?)').run(userId);
+  for (const table of ['post_likes', 'posts', 'event_rsvps', 'events', 'group_messages',
+    'group_members', 'group_shared_routes', 'ride_scores', 'hazards', 'live_shares']) {
+    db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+  }
+  db.prepare('DELETE FROM user_blocks WHERE user_id = ? OR blocked_id = ?').run(userId, userId);
+  db.prepare('DELETE FROM content_reports WHERE reporter_id = ? OR author_id = ?').run(userId, userId);
+  db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+});
+
+router.delete('/me', authMiddleware, (req, res) => {
+  const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.userId);
+  const password = req.body?.password;
+  if (typeof password !== 'string' || !bcrypt.compareSync(password, user.password_hash)) {
+    return res.status(403).json({ error: 'Şifre yanlış' });
+  }
+  deleteAccount(req.userId);
+  req.app.get('io')?.in(`user:${req.userId}`).disconnectSockets(true);
+  res.status(204).end();
+});
+
 module.exports = router;

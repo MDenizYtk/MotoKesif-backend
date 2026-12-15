@@ -1,16 +1,16 @@
-// Questigo — herkese açık canlı takip sayfası (uygulaması olmayanlar için)
+// Rotam — herkese açık canlı takip sayfası (uygulaması olmayanlar için)
 function sharePageHtml(token) {
   const t = JSON.stringify(String(token));
   return `<!doctype html><html lang="tr"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Questigo — Canlı Takip</title>
+<title>Rotam — Canlı Takip</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 <style>
   body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#0d0f12;color:#f2f4f7}
   .bar{padding:12px 16px;font-size:15px}.bar b{color:#ff6b2c}#ago{color:#9aa2ad;font-size:13px}
   #map{height:calc(100vh - 46px)}
 </style></head><body>
-<div class="bar"><b>Questigo</b> · canlı takip — <span id="who">bağlanıyor…</span> <span id="ago"></span></div>
+<div class="bar"><b>Rotam</b> · canlı takip — <span id="who">bağlanıyor…</span> <span id="ago"></span></div>
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>

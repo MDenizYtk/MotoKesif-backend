@@ -15,9 +15,10 @@ router.get('/', (req, res) => {
               (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likeCount,
               EXISTS(SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked
        FROM posts p JOIN users u ON u.id = p.user_id
+       WHERE NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.user_id = ? AND b.blocked_id = p.user_id)
        ORDER BY p.created_at DESC LIMIT 100`,
     )
-    .all(req.userId);
+    .all(req.userId, req.userId);
   res.json({
     posts: rows.map((r) => ({ ...r, liked: !!r.liked, route: r.route ? JSON.parse(r.route) : null })),
   });
@@ -30,7 +31,14 @@ router.post('/', (req, res) => {
   if (!hasText && !photo && !route) {
     return res.status(400).json({ error: 'Metin, fotoğraf veya rota gerekli' });
   }
-  if (photo && typeof photo === 'string' && photo.length > 3_500_000) {
+  if (photo && (typeof photo !== 'string' || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))) {
+    return res.status(400).json({ error: 'Fotoğraf biçimi geçersiz' });
+  }
+  if (route && (typeof route.name !== 'string' || !Number.isFinite(route.distanceKm) || !
+    (Array.isArray(route.points) && route.points.every(p => Number.isFinite(p?.latitude) && Number.isFinite(p?.longitude))))) {
+    return res.status(400).json({ error: 'Paylaşılan rota geçersiz' });
+  }
+  if (photo && photo.length > 3_500_000) {
     return res.status(413).json({ error: 'Fotoğraf çok büyük' });
   }
   const id = crypto.randomUUID();

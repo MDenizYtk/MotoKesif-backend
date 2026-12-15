@@ -1,6 +1,5 @@
-const jwt = require('jsonwebtoken');
 const db = require('./db');
-const { JWT_SECRET } = require('./auth');
+const { verifyUser } = require('./auth');
 
 function isMember(groupId, userId) {
   return !!db
@@ -13,8 +12,7 @@ function setupSocket(io) {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Yetkisiz'));
     try {
-      const payload = jwt.verify(token, JWT_SECRET);
-      socket.userId = payload.sub;
+      socket.userId = verifyUser(token);
       next();
     } catch (_) {
       next(new Error('Geçersiz oturum'));
@@ -22,6 +20,7 @@ function setupSocket(io) {
   });
 
   io.on('connection', socket => {
+    socket.join(`user:${socket.userId}`);
     socket.on('group:join', ({ groupId }) => {
       if (groupId && isMember(groupId, socket.userId)) {
         socket.join(`group:${groupId}`);

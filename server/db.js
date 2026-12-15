@@ -107,6 +107,21 @@ CREATE TABLE IF NOT EXISTS ride_scores (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS user_blocks (
+  user_id TEXT NOT NULL,
+  blocked_id TEXT NOT NULL,
+  PRIMARY KEY (user_id, blocked_id)
+);
+CREATE TABLE IF NOT EXISTS content_reports (
+  id INTEGER PRIMARY KEY,
+  reporter_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  author_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (reporter_id, kind, item_id)
+);
 CREATE TABLE IF NOT EXISTS live_shares (
   token TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

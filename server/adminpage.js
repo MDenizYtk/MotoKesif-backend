@@ -1,4 +1,4 @@
-/* Questigo — Yönetici paneli sayfası (/admin)
+/* Rotam — Yönetici paneli sayfası (/admin)
    Tek dosyalık koyu panel: genel sayılar, kullanıcı listesi, gruplar, son gönderiler.
    Erişim: ADMIN_KEY (X-Admin-Key başlığıyla; panel anahtarı localStorage'da tutar). */
 function adminPageHtml() {
@@ -8,7 +8,7 @@ function adminPageHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Questigo Yönetim</title>
+<title>Rotam Yönetim</title>
 <style>
   :root { --bg:#0d0f12; --card:#16191f; --line:rgba(255,255,255,.08); --txt:#f2f4f7;
           --dim:#9aa2ad; --accent:#a855f7; --soft:rgba(168,85,247,.16); --danger:#ff3b46; }
@@ -48,7 +48,7 @@ function adminPageHtml() {
 <body>
 <div class="wrap">
   <div class="login" id="login">
-    <h1><b>Questigo</b> Yönetim</h1>
+    <h1><b>Rotam</b> Yönetim</h1>
     <p class="muted" style="font-size:13px">Yönetici anahtarını gir (sunucudaki /opt/motokesif/admin.key).</p>
     <input type="password" id="key" placeholder="Yönetici anahtarı" autocomplete="off">
     <button id="enter">Giriş</button>
@@ -56,7 +56,7 @@ function adminPageHtml() {
   </div>
 
   <div id="app">
-    <h1><b>Questigo</b> Yönetim Paneli</h1>
+    <h1><b>Rotam</b> Yönetim Paneli</h1>
     <p class="sub" id="when"></p>
     <div class="cards" id="cards"></div>
 
@@ -69,6 +69,11 @@ function adminPageHtml() {
     <h2>Gruplar</h2>
     <div class="tablewrap"><table id="groups"><thead><tr>
       <th>Ad</th><th>Kurucu</th><th>Üye</th><th>Mesaj</th><th>Davet kodu</th><th>Kuruluş</th>
+    </tr></thead><tbody></tbody></table></div>
+
+    <h2>İçerik bildirimleri</h2>
+    <div class="tablewrap"><table id="reports"><thead><tr>
+      <th>Yazar</th><th>İçerik</th><th>Neden</th><th>Tarih</th><th>İşlem</th>
     </tr></thead><tbody></tbody></table></div>
 
     <h2>Son gönderiler</h2>
@@ -157,13 +162,31 @@ function adminPageHtml() {
       });
     });
   }
+  function renderReports(list) {
+    el('reports').querySelector('tbody').innerHTML = list.map(function (r) {
+      var photo = /^data:image\\/(jpeg|png|webp);base64,/.test(r.photo || '')
+        ? '<br><img src="' + esc(r.photo) + '" alt="Bildirilen fotoğraf" width="160">' : '';
+      return '<tr><td>' + esc(r.author) + '</td><td class="txt">' + esc(r.text) + photo + '</td>' +
+        '<td>' + esc(r.reason) + '</td><td>' + dt(r.createdAt) + '</td>' +
+        '<td><button class="mini" data-report="' + r.id + '">Kapat</button> ' +
+        '<button class="mini danger" data-report="' + r.id + '" data-remove>İçeriği sil</button></td></tr>';
+    }).join('') || '<tr><td colspan="5">Bekleyen bildirim yok</td></tr>';
+    el('reports').querySelectorAll('[data-report]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var remove = b.hasAttribute('data-remove');
+        if (remove && !confirm('İçerik kalıcı olarak silinsin mi?')) return;
+        api('/reports/' + b.dataset.report + (remove ? '?remove=1' : ''), { method: 'DELETE' })
+          .then(boot).catch(function () { alert('İşlem tamamlanamadı.'); });
+      });
+    });
+  }
   function boot() {
-    Promise.all([api('/overview'), api('/users'), api('/groups'), api('/posts')])
+    Promise.all([api('/overview'), api('/users'), api('/groups'), api('/posts'), api('/reports')])
       .then(function (r) {
         el('login').style.display = 'none'; el('app').style.display = 'block';
         el('when').textContent = 'Son yenileme: ' + new Date().toLocaleString('tr-TR');
         cards(r[0]); usersCache = r[1].users; renderUsers();
-        renderGroups(r[2].groups); renderPosts(r[3].posts);
+        renderGroups(r[2].groups); renderPosts(r[3].posts); renderReports(r[4].reports);
       })
       .catch(function () {});
   }

@@ -147,12 +147,14 @@ router.get('/:groupId/messages', requireMembership, (req, res) => {
          SELECT gm.rowid as seq, gm.id, gm.text, gm.created_at as createdAt, gm.user_id as userId, u.display_name as displayName
          FROM group_messages gm
          JOIN users u ON u.id = gm.user_id
-         WHERE gm.group_id = ?
+         WHERE gm.group_id = ? AND NOT EXISTS (
+           SELECT 1 FROM user_blocks b WHERE b.user_id = ? AND b.blocked_id = gm.user_id
+         )
          ORDER BY gm.rowid DESC
          LIMIT 200
        ) ORDER BY seq ASC`,
     )
-    .all(req.group.id);
+    .all(req.group.id, req.userId);
   res.json({ messages: rows });
 });
 
