@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const db = require('../db');
 const { signToken, authMiddleware } = require('../auth');
+const { deletePost, deleteGroup } = require('../cleanup');
 
 const router = express.Router();
 
@@ -77,17 +78,13 @@ const deleteAccount = db.transaction((userId) => {
     if (successor) {
       db.prepare('UPDATE groups SET creator_id = ? WHERE id = ?').run(successor.user_id, id);
     } else {
-      db.prepare('DELETE FROM event_rsvps WHERE event_id IN (SELECT id FROM events WHERE group_id = ?)').run(id);
-      for (const table of ['group_members', 'group_messages', 'group_shared_routes', 'events', 'ride_scores']) {
-        db.prepare(`DELETE FROM ${table} WHERE group_id = ?`).run(id);
-      }
-      db.prepare('DELETE FROM groups WHERE id = ?').run(id);
+      deleteGroup(id);
     }
   }
 
-  db.prepare('DELETE FROM post_likes WHERE post_id IN (SELECT id FROM posts WHERE user_id = ?)').run(userId);
+  for (const { id } of db.prepare('SELECT id FROM posts WHERE user_id = ?').all(userId)) deletePost(id);
   db.prepare('DELETE FROM event_rsvps WHERE event_id IN (SELECT id FROM events WHERE user_id = ?)').run(userId);
-  for (const table of ['post_likes', 'posts', 'event_rsvps', 'events', 'group_messages',
+  for (const table of ['post_likes', 'post_comments', 'event_rsvps', 'events', 'group_messages',
     'group_members', 'group_shared_routes', 'ride_scores', 'hazards', 'live_shares']) {
     db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
   }

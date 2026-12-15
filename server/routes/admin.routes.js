@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
+const { deletePost, deleteGroup } = require('../cleanup');
 
 const router = express.Router();
 
@@ -90,21 +91,22 @@ router.get('/posts', (req, res) => {
 
 // Gönderi sil (moderasyon)
 router.delete('/posts/:id', (req, res) => {
-  db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(req.params.id);
-  const r = db.prepare('DELETE FROM posts WHERE id = ?').run(req.params.id);
-  if (!r.changes) return res.status(404).json({ error: 'Gönderi bulunamadı' });
+  if (!deletePost(req.params.id)) return res.status(404).json({ error: 'Gönderi bulunamadı' });
   res.json({ ok: true });
 });
 
 router.get('/reports', (req, res) => {
   const reports = db.prepare(`
     SELECT r.id, r.kind, r.reason, r.created_at AS createdAt,
-           COALESCE(p.text, m.text) AS text, p.photo, u.display_name AS author
+           COALESCE(p.text, m.text, c.text,
+             'Grup: ' || g.name || COALESCE(' / ' || g.city, '') || COALESCE(' / ' || g.meetup, '') || COALESCE(' / ' || g.about, '')) AS text, p.photo, u.display_name AS author
     FROM content_reports r
     LEFT JOIN posts p ON r.kind = 'post' AND r.item_id = p.id
     LEFT JOIN group_messages m ON r.kind = 'message' AND r.item_id = m.id
+    LEFT JOIN post_comments c ON r.kind = 'comment' AND r.item_id = c.id
+    LEFT JOIN groups g ON r.kind = 'group' AND r.item_id = g.id
     LEFT JOIN users u ON u.id = r.author_id
-    WHERE p.id IS NOT NULL OR m.id IS NOT NULL
+    WHERE COALESCE(p.id, m.id, c.id, g.id) IS NOT NULL
     ORDER BY r.id LIMIT 100
   `).all();
   res.json({ reports });
@@ -116,8 +118,11 @@ router.delete('/reports/:id', (req, res) => {
   db.transaction(() => {
     if (req.query.remove === '1') {
       if (report.kind === 'post') {
-        db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(report.item_id);
-        db.prepare('DELETE FROM posts WHERE id = ?').run(report.item_id);
+        deletePost(report.item_id);
+      } else if (report.kind === 'group') {
+        deleteGroup(report.item_id);
+      } else if (report.kind === 'comment') {
+        db.prepare('DELETE FROM post_comments WHERE id = ?').run(report.item_id);
       } else {
         db.prepare('DELETE FROM group_messages WHERE id = ?').run(report.item_id);
       }

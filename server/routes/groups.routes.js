@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
 const { authMiddleware } = require('../auth');
+const { deleteGroup } = require('../cleanup');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -33,6 +34,21 @@ function publicGroup(group) {
     inviteCode: group.invite_code,
     creatorId: group.creator_id,
     createdAt: group.created_at,
+    sport: group.sport,
+    city: group.city,
+    meetup: group.meetup,
+    about: group.about,
+  };
+}
+
+// Keşfet kartında görünen isteğe bağlı bilgiler (boş değer → null)
+function groupDetails(body) {
+  const clean = (value, max) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
+  return {
+    sport: typeof body.sport === 'string' && /^[a-z-]{1,30}$/.test(body.sport) ? body.sport : null,
+    city: clean(body.city, 60),
+    meetup: clean(body.meetup, 120),
+    about: clean(body.about, 300),
   };
 }
 
@@ -53,15 +69,31 @@ router.get('/', (req, res) => {
 router.get('/all', (req, res) => {
   const rows = db
     .prepare(
-      `SELECT g.id, g.name, g.created_at AS createdAt,
+      `SELECT g.id, g.name, g.created_at AS createdAt, g.creator_id AS creatorId,
+              g.sport, g.city, g.meetup, g.about,
+              CASE WHEN me.user_id IS NULL THEN NULL ELSE g.invite_code END AS inviteCode,
               u.display_name AS creatorName,
               (SELECT COUNT(*) FROM group_members m WHERE m.group_id = g.id) AS memberCount,
-              EXISTS(SELECT 1 FROM group_members m2 WHERE m2.group_id = g.id AND m2.user_id = ?) AS joined
+              me.user_id IS NOT NULL AS joined
        FROM groups g LEFT JOIN users u ON u.id = g.creator_id
-       ORDER BY memberCount DESC, g.created_at DESC LIMIT 200`,
+       LEFT JOIN group_members me ON me.group_id = g.id AND me.user_id = @me
+       WHERE me.user_id IS NOT NULL OR NOT EXISTS (
+         SELECT 1 FROM user_blocks b WHERE b.user_id = @me AND b.blocked_id = g.creator_id)
+       ORDER BY memberCount DESC, g.created_at DESC`,
     )
-    .all(req.userId);
-  res.json({ groups: rows.map((r) => ({ ...r, joined: !!r.joined })) });
+    .all({ me: req.userId });
+  // Her grubun tarihi gelmemiş en yakın buluşması
+  const upcoming = new Map();
+  for (const { groupId, ...event } of db
+    .prepare(
+      `SELECT e.group_id AS groupId, e.title, e.place_name AS placeName, e.when_ts AS whenTs,
+              (SELECT COUNT(*) FROM event_rsvps r WHERE r.event_id = e.id) AS going
+       FROM events e WHERE e.when_ts >= ? ORDER BY e.when_ts`,
+    )
+    .all(new Date().toISOString())) {
+    if (!upcoming.has(groupId)) upcoming.set(groupId, event);
+  }
+  res.json({ groups: rows.map((r) => ({ ...r, joined: !!r.joined, nextEvent: upcoming.get(r.id) || null })) });
 });
 
 // Kodsuz katılım: grup kimliğiyle tek dokunuş
@@ -74,18 +106,17 @@ router.post('/:groupId/join', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { name } = req.body || {};
-  if (!name || !name.trim()) {
-    return res.status(400).json({ error: 'Grup adı gerekli' });
-  }
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 60) : '';
+  if (!name) return res.status(400).json({ error: 'Grup adı gerekli' });
+  const { sport, city, meetup, about } = groupDetails(req.body);
   const id = crypto.randomUUID();
   let inviteCode = generateInviteCode();
   while (db.prepare('SELECT 1 FROM groups WHERE invite_code = ?').get(inviteCode)) {
     inviteCode = generateInviteCode();
   }
   db.prepare(
-    'INSERT INTO groups (id, name, invite_code, creator_id) VALUES (?, ?, ?, ?)',
-  ).run(id, name.trim(), inviteCode, req.userId);
+    'INSERT INTO groups (id, name, invite_code, creator_id, sport, city, meetup, about) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(id, name, inviteCode, req.userId, sport, city, meetup, about);
   db.prepare('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)').run(id, req.userId);
 
   const group = db.prepare('SELECT * FROM groups WHERE id = ?').get(id);
@@ -123,19 +154,29 @@ router.get('/:groupId', requireMembership, (req, res) => {
   res.json({ group: publicGroup(req.group), members });
 });
 
+// Grup bilgilerini kurucusu düzenler
+router.patch('/:groupId', requireMembership, (req, res) => {
+  if (req.group.creator_id !== req.userId) return res.status(403).json({ error: 'Grubu yalnızca kurucusu düzenleyebilir' });
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 60) : '';
+  if (!name) return res.status(400).json({ error: 'Grup adı gerekli' });
+  const { sport, city, meetup, about } = groupDetails(req.body);
+  db.prepare('UPDATE groups SET name = ?, sport = ?, city = ?, meetup = ?, about = ? WHERE id = ?')
+    .run(name, sport, city, meetup, about, req.group.id);
+  res.json({ group: publicGroup(db.prepare('SELECT * FROM groups WHERE id = ?').get(req.group.id)) });
+});
+
 router.post('/:groupId/leave', requireMembership, (req, res) => {
   db.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').run(
     req.group.id,
     req.userId,
   );
-  // Üye kalmadıysa grubu ve içeriğini temizle
-  const remaining = db
-    .prepare('SELECT COUNT(*) AS n FROM group_members WHERE group_id = ?')
-    .get(req.group.id).n;
-  if (remaining === 0) {
-    db.prepare('DELETE FROM group_messages WHERE group_id = ?').run(req.group.id);
-    db.prepare('DELETE FROM group_shared_routes WHERE group_id = ?').run(req.group.id);
-    db.prepare('DELETE FROM groups WHERE id = ?').run(req.group.id);
+  // Üye kalmadıysa grubu temizle; ayrılan kurucuysa grubu en eski üyeye devret
+  const successor = db
+    .prepare('SELECT user_id FROM group_members WHERE group_id = ? ORDER BY joined_at, user_id LIMIT 1')
+    .get(req.group.id);
+  if (!successor) deleteGroup(req.group.id);
+  else if (req.group.creator_id === req.userId) {
+    db.prepare('UPDATE groups SET creator_id = ? WHERE id = ?').run(successor.user_id, req.group.id);
   }
   res.json({ ok: true });
 });
@@ -235,11 +276,13 @@ router.get('/:groupId/events', requireMembership, (req, res) => {
 router.post('/:groupId/events', requireMembership, (req, res) => {
   const { title, placeName, lat, lng, when } = req.body || {};
   if (!title || !String(title).trim()) return res.status(400).json({ error: 'Başlık gerekli' });
+  const whenDate = when ? new Date(when) : null;
+  if (whenDate && Number.isNaN(whenDate.getTime())) return res.status(400).json({ error: 'Tarih geçersiz' });
   const id = crypto.randomUUID();
   db.prepare(
     'INSERT INTO events (id, group_id, user_id, title, place_name, lat, lng, when_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, req.group.id, req.userId, String(title).trim(), placeName || null,
-    Number.isFinite(lat) ? lat : null, Number.isFinite(lng) ? lng : null, when || null);
+  ).run(id, req.group.id, req.userId, String(title).trim().slice(0, 120), placeName ? String(placeName).slice(0, 120) : null,
+    Number.isFinite(lat) ? lat : null, Number.isFinite(lng) ? lng : null, whenDate ? whenDate.toISOString() : null);
   res.status(201).json({ id });
 });
 

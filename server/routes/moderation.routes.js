@@ -32,6 +32,10 @@ router.post('/reports', (req, res) => {
   let item;
   if (kind === 'post') {
     item = db.prepare('SELECT user_id FROM posts WHERE id = ?').get(id);
+  } else if (kind === 'comment') {
+    item = db.prepare('SELECT user_id FROM post_comments WHERE id = ?').get(id);
+  } else if (kind === 'group') {
+    item = db.prepare('SELECT creator_id AS user_id FROM groups WHERE id = ?').get(id);
   } else if (kind === 'message') {
     item = db.prepare(
       'SELECT m.user_id FROM group_messages m JOIN group_members g ON g.group_id = m.group_id WHERE m.id = ? AND g.user_id = ?'

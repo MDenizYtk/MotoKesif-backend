@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS post_likes (
   PRIMARY KEY (post_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS post_comments (
+  id TEXT PRIMARY KEY,
+  post_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_post_comments_post ON post_comments (post_id);
+
 CREATE TABLE IF NOT EXISTS hazards (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -134,5 +143,10 @@ CREATE TABLE IF NOT EXISTS live_shares (
 
 // Geçişler (mevcut tablolara yeni kolonlar — kolon zaten varsa sessizce atlanır)
 try { db.exec("ALTER TABLE group_shared_routes ADD COLUMN profile TEXT DEFAULT 'car'"); } catch (_) {}
+
+// Gönderinin spor dalı + grubun keşfet kartı bilgileri
+for (const [table, column] of [['posts', 'sport'], ['groups', 'sport'], ['groups', 'city'], ['groups', 'meetup'], ['groups', 'about']]) {
+  try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`); } catch (_) {}
+}
 
 module.exports = db;
