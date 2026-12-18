@@ -4,16 +4,24 @@ const crypto = require('crypto');
 const db = require('../db');
 const { signToken, authMiddleware } = require('../auth');
 const { deletePost, deleteGroup } = require('../cleanup');
+const { rateLimit } = require('../ratelimit');
 
 const router = express.Router();
+
+const TEN_MIN = 10 * 60 * 1000;
+const registerLimit = rateLimit(10, 60 * 60 * 1000);
+const loginIpLimit = rateLimit(30, TEN_MIN); // aynı ağdaki kullanıcılar için geniş
+const loginUserLimit = rateLimit(8, TEN_MIN, (req) => `${req.ip}|${String(req.body?.email).trim().toLowerCase().slice(0, 200)}`);
+const deleteLimit = rateLimit(8, TEN_MIN, (req) => req.userId);
+const isStr = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
 function publicUser(user) {
   return { id: user.id, email: user.email, displayName: user.display_name };
 }
 
-router.post('/register', (req, res) => {
+router.post('/register', registerLimit, async (req, res) => {
   const { email, password, displayName } = req.body || {};
-  if (!email || !password || !displayName) {
+  if (!isStr(email, 200) || !isStr(password, 200) || !isStr(displayName, 60)) {
     return res.status(400).json({ error: 'E-posta, şifre ve isim gerekli' });
   }
   if (password.length < 6) {
@@ -27,24 +35,25 @@ router.post('/register', (req, res) => {
   }
 
   const id = crypto.randomUUID();
-  const passwordHash = bcrypt.hashSync(password, 10);
-  db.prepare(
-    'INSERT INTO users (id, email, password_hash, display_name) VALUES (?, ?, ?, ?)',
+  const passwordHash = await bcrypt.hash(password, 10);
+  const { changes } = db.prepare(
+    'INSERT OR IGNORE INTO users (id, email, password_hash, display_name) VALUES (?, ?, ?, ?)',
   ).run(id, normalizedEmail, passwordHash, displayName.trim());
+  if (!changes) return res.status(409).json({ error: 'Bu e-posta zaten kayıtlı' }); // aynı anda iki kayıt
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   const token = signToken(user);
   res.status(201).json({ token, user: publicUser(user) });
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', loginIpLimit, loginUserLimit, async (req, res) => {
   const { email, password } = req.body || {};
-  if (!email || !password) {
+  if (!isStr(email, 200) || !isStr(password, 200)) {
     return res.status(400).json({ error: 'E-posta ve şifre gerekli' });
   }
   const normalizedEmail = String(email).trim().toLowerCase();
   const user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail);
-  if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'E-posta veya şifre hatalı' });
   }
   const token = signToken(user);
@@ -59,7 +68,7 @@ router.get('/me', authMiddleware, (req, res) => {
 
 router.patch('/me', authMiddleware, (req, res) => {
   const { displayName } = req.body || {};
-  if (!displayName || !displayName.trim()) {
+  if (!isStr(displayName, 60)) {
     return res.status(400).json({ error: 'İsim gerekli' });
   }
   db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(
@@ -93,10 +102,10 @@ const deleteAccount = db.transaction((userId) => {
   db.prepare('DELETE FROM users WHERE id = ?').run(userId);
 });
 
-router.delete('/me', authMiddleware, (req, res) => {
+router.delete('/me', authMiddleware, deleteLimit, async (req, res) => {
   const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.userId);
   const password = req.body?.password;
-  if (typeof password !== 'string' || !bcrypt.compareSync(password, user.password_hash)) {
+  if (typeof password !== 'string' || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(403).json({ error: 'Şifre yanlış' });
   }
   deleteAccount(req.userId);

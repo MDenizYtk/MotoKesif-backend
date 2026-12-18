@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const db = require('../db');
 const { deletePost, deleteGroup } = require('../cleanup');
+const { rateLimit } = require('../ratelimit');
 
 const router = express.Router();
 
@@ -14,10 +15,13 @@ function safeEq(a, b) {
   return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 }
 
+// Yalnızca yanlış anahtar sayılır; panel normal kullanımda sınıra takılmaz
+const badKeyLimit = rateLimit(10, 10 * 60 * 1000);
+
 router.use((req, res, next) => {
   if (!ADMIN_KEY) return res.status(503).json({ error: 'ADMIN_KEY tanımlı değil — deploy scriptini güncelle' });
   const k = req.headers['x-admin-key'] || '';
-  if (!safeEq(k, ADMIN_KEY)) return res.status(401).json({ error: 'Yetkisiz' });
+  if (!safeEq(k, ADMIN_KEY)) return badKeyLimit(req, res, () => res.status(401).json({ error: 'Yetkisiz' }));
   next();
 });
 

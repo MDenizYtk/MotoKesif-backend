@@ -1,6 +1,7 @@
 // Rotam — herkese açık canlı takip sayfası (uygulaması olmayanlar için)
 function sharePageHtml(token) {
-  const t = JSON.stringify(String(token));
+  // </script> ile betikten çıkılamasın
+  const t = JSON.stringify(String(token)).replace(/</g, '\\u003c');
   return `<!doctype html><html lang="tr"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rotam — Canlı Takip</title>

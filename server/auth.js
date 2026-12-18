@@ -3,7 +3,7 @@ const db = require('./db');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'motokesif-dev-secret-degistir';
 if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
-  console.warn('⚠️  JWT_SECRET ortam değişkeni ayarlanmamış! Üretimde mutlaka güçlü bir JWT_SECRET tanımlayın.');
+  throw new Error('JWT_SECRET üretimde zorunludur (varsayılan anahtar herkese açık depoda).');
 }
 
 function signToken(user) {

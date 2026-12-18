@@ -13,9 +13,24 @@ const db = require('./db');
 const { setupSocket } = require('./socket');
 const { sharePageHtml } = require('./sharepage');
 const { adminPageHtml } = require('./adminpage');
+const { SHARE_ACTIVE } = require('./shares');
 
 const app = express();
-app.use(cors());
+app.set('trust proxy', 1); // önde tek Traefik var; istek sınırı gerçek IP'yi görsün
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'Strict-Transport-Security': 'max-age=31536000',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+  });
+  next();
+});
+const pageCsp = (extra = '') => `default-src 'self'; script-src 'self' 'unsafe-inline'${extra}; style-src 'self' 'unsafe-inline'${extra}; img-src 'self' data: https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`;
+// Tarayıcıdan yalnızca kendi sitemiz; telefon uygulamaları CORS'a tabi değil
+const ORIGINS = process.env.NODE_ENV === 'production' ? ['https://questigo.net', 'https://www.questigo.net'] : '*';
+app.use(cors({ origin: ORIGINS }));
 app.use(express.json({ limit: '5mb' })); // fotoğraflı gönderiler için
 
 app.get('/', (req, res) => {
@@ -33,13 +48,14 @@ app.use('/api/admin', adminRoutes);
 
 // Yönetici paneli (giriş anahtarı ADMIN_KEY — /opt/motokesif/admin.key)
 app.get('/admin', (req, res) => {
+  res.set('Content-Security-Policy', pageCsp());
   res.type('html').send(adminPageHtml());
 });
 
 // Herkese açık canlı konum (aile takip linki için, auth yok)
 app.get('/api/public/share/:token', (req, res) => {
   const row = db
-    .prepare('SELECT display_name AS displayName, lat, lng, updated_at AS updatedAt FROM live_shares WHERE token = ?')
+    .prepare(`SELECT display_name AS displayName, lat, lng, updated_at AS updatedAt FROM live_shares WHERE token = ? AND ${SHARE_ACTIVE}`)
     .get(req.params.token);
   if (!row) return res.status(404).json({ error: 'Takip bulunamadı' });
   res.json(row);
@@ -47,6 +63,9 @@ app.get('/api/public/share/:token', (req, res) => {
 
 // Herkese açık takip sayfası (uygulaması olmayanlar için)
 app.get('/t/:token', (req, res) => {
+  if (!/^[a-f0-9]{12}$/.test(req.params.token)) return res.status(404).type('text').send('Takip bulunamadı');
+  res.set('Content-Security-Policy', pageCsp(' https://unpkg.com'));
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin'); // harita sunucusu kaynağı ister
   res.type('html').send(sharePageHtml(req.params.token));
 });
 
@@ -59,7 +78,7 @@ app.use((err, req, res, next) => {
 });
 
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server, { cors: { origin: ORIGINS } });
 app.set('io', io);
 setupSocket(io);
 
